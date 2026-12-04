@@ -1,4 +1,3 @@
-
 # -*- coding: utf-8 -*-
 # =====================================================================
 #  Advanced Statistics & Probability  -  Streamlit app  (15 formulas)
@@ -196,7 +195,9 @@ def prob_plot(dist, pt, a, b, prob, xlabel, title, marks=("a", "b"), ref=None, r
     plt.show()
 
 
-def ci_figure(dist, c_lo, c_hi, lo, hi, point, point_lbl, top_x, bot_x, title, c_lbls, conf):
+def ci_figure_old(dist, c_lo, c_hi, lo, hi, point, point_lbl, top_x, bot_x, title, c_lbls, conf):
+    """two-panel version (used for the non-symmetric chi-square interval of the variance);
+    critical values and interval ends are now written on the axes at their exact positions"""
     a2 = (1 - conf) / 2
     lo_x, hi_x = _range(dist, [c_lo, c_hi])
     xs = _grid(lo_x, hi_x)
@@ -210,6 +211,8 @@ def ci_figure(dist, c_lo, c_hi, lo, hi, point, point_lbl, top_x, bot_x, title, c
     for x, l in zip([c_lo, c_hi], c_lbls):
         ax.axvline(x, color="k", ls="--", lw=1)
         ax.text(x, 1.01, f"{l} = {x:.3f}", transform=ax.get_xaxis_transform(), ha="center", va="bottom", fontsize=9)
+    ax.set_xticks([c_lo, c_hi])                                   # exact critical values on the axis
+    ax.set_xticklabels([f"{c_lo:.3f}", f"{c_hi:.3f}"], fontweight="bold")
     ax.set_ylim(bottom=0)
     ax.set_xlabel(top_x)
     ax.set_ylabel("f(x)")
@@ -220,15 +223,70 @@ def ci_figure(dist, c_lo, c_hi, lo, hi, point, point_lbl, top_x, bot_x, title, c
     ax2.hlines(0, lo, hi, color=BLUE, lw=7)
     ax2.plot([lo, hi], [0, 0], "|", color=BLUE, ms=26, mew=3)
     ax2.plot(point, 0, "o", color=RED, ms=9, label=point_lbl)
-    ax2.text(lo, .45, f"{lo:.4g}", ha="center", fontsize=11, fontweight="bold", color=BLUE)
-    ax2.text(hi, .45, f"{hi:.4g}", ha="center", fontsize=11, fontweight="bold", color=BLUE)
+    ax2.text(lo, .45, f"{lo:.4f}", ha="center", fontsize=11, fontweight="bold", color=BLUE)
+    ax2.text(hi, .45, f"{hi:.4f}", ha="center", fontsize=11, fontweight="bold", color=BLUE)
     ax2.text(point, -.75, f"{point:.4g}", ha="center", fontsize=10, color=RED)
     ax2.set_xlim(lo - span * .6, hi + span * .6)
+    ax2.set_xticks([lo, point, hi])                               # exact points on the axis
+    ax2.set_xticklabels([f"{lo:.4f}", f"{point:.4g}", f"{hi:.4f}"])
     ax2.set_ylim(-1, 1)
     ax2.set_yticks([])
     ax2.grid(False)
     ax2.set_xlabel(bot_x)
     ax2.legend(loc="upper right")
+    plt.tight_layout()
+    plt.show()
+
+
+def ci_figure(dist, c_lo, c_hi, lo, hi, point, point_lbl, top_x, bot_x, title, c_lbls, conf):
+    """ONE aligned figure: the curve is drawn on the parameter axis (centred at the point estimate),
+    so the dashed lines fall exactly on the interval ends; exact values are written on both axes
+    (bottom: the interval ends and the estimate, top: the critical values)."""
+    if abs(c_lo + c_hi) > 1e-9:                     # not symmetric (chi-square, variance)
+        return ci_figure_old(dist, c_lo, c_hi, lo, hi, point, point_lbl, top_x, bot_x, title, c_lbls, conf)
+
+    a2 = (1 - conf) / 2
+    crit = c_hi
+    se = (hi - point) / crit                        # x = point + z * se
+    to_x = lambda z: point + z * se
+    to_z = lambda x: (x - point) / se
+
+    zl, zh = _range(dist, [c_lo, c_hi])
+    zs = _grid(zl, zh)
+    ys = dist.pdf(zs)
+    xs = to_x(zs)
+
+    fig, ax = plt.subplots(figsize=(10, 5.6))
+    ax.plot(xs, ys, color=BLUE, lw=2.3)
+    mid = (zs >= c_lo) & (zs <= c_hi)
+    ax.fill_between(xs[mid], ys[mid], color=BLUE, alpha=.12, label=f"1 − α = {conf:.4g}")
+    ax.fill_between(xs[zs <= c_lo], ys[zs <= c_lo], color=ORANGE, alpha=.65, label=f"α/2 = {a2:.4g}  (each tail)")
+    ax.fill_between(xs[zs >= c_hi], ys[zs >= c_hi], color=ORANGE, alpha=.65)
+
+    # dashed lines exactly at the interval ends, dotted line at the estimate
+    for x in (lo, hi):
+        ax.axvline(x, color="k", ls="--", lw=1)
+    ax.axvline(point, color=RED, ls=":", lw=1.2)
+
+    # the interval drawn on the same axis
+    ax.plot([lo, hi], [0, 0], color=BLUE, lw=7, solid_capstyle="butt", clip_on=False, zorder=5)
+    ax.plot(point, 0, "o", color=RED, ms=9, clip_on=False, zorder=6, label=point_lbl)
+
+    # bottom axis: exact values of lo, estimate, hi
+    ax.set_xticks([lo, point, hi])
+    ax.set_xticklabels([f"{lo:.4f}", f"{point:.4g}", f"{hi:.4f}"], fontweight="bold")
+    ax.set_xlabel(bot_x)
+
+    # top axis: exact critical values
+    sec = ax.secondary_xaxis("top", functions=(to_z, to_x))
+    sec.set_xticks([c_lo, 0, c_hi])
+    sec.set_xticklabels([f"{c_lo:.3f}", "0", f"{c_hi:.3f}"], fontweight="bold")
+    sec.set_xlabel(f"{top_x}   ({c_lbls[0]} , {c_lbls[1]})")
+
+    ax.set_ylim(bottom=0)
+    ax.set_ylabel("f")
+    ax.set_title(title, color=RED, fontweight="bold", pad=38)
+    ax.legend(loc="upper left")
     plt.tight_layout()
     plt.show()
 
@@ -784,3 +842,4 @@ if st.session_state.get(f"done_{idx}"):
             plot()
         except Exception as e:  # noqa
             box(RED, "#fdecea", f"⚠️ Could not draw the figure: {esc(str(e))}")
+
