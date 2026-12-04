@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 # =====================================================================
-#  Advanced Statistics & Probability  -  Streamlit app  (15 formulas)
+#  Advanced Statistics & Probability  -  Streamlit app
 # =====================================================================
 import re
+from decimal import Decimal, ROUND_HALF_UP
 from math import sqrt, ceil
 from html import escape as esc
 
@@ -191,6 +192,54 @@ def prob_plot(dist, pt, a, b, prob, xlabel, title, marks=("a", "b"), ref=None, r
     ax.set_ylabel("f(x)")
     ax.set_title(title, color=RED, fontweight="bold", pad=22)
     ax.legend(loc="upper left")
+    plt.tight_layout()
+    plt.show()
+
+
+def test_figure(dist, h1, crit, tv, tv_name, xlabel, title, alpha, rej, symmetric=True):
+    """hypothesis-test figure: curve, acceptance / rejection regions, critical value(s) and the test value,
+    all placed at their exact positions on the axis"""
+    lo_x, hi_x = _range(dist, list(crit) + [tv])
+    xs = _grid(lo_x, hi_x)
+    ys = dist.pdf(xs)
+    if h1 == "gt":
+        rmask = xs >= crit[0]
+    elif h1 == "lt":
+        rmask = xs <= crit[0]
+    else:
+        rmask = (xs <= crit[0]) | (xs >= crit[1])
+    fig, ax = plt.subplots(figsize=(10, 5.2))
+    ax.plot(xs, ys, color=BLUE, lw=2.3)
+    ax.fill_between(xs, ys, where=~rmask, interpolate=True, color=BLUE, alpha=.12, label="acceptance region")
+    rl = (f"rejection regions  (α/2 = {alpha / 2:.4g} each tail)" if h1 == "ne"
+          else f"rejection region  (α = {alpha:.4g})")
+    ax.fill_between(xs, ys, where=rmask, interpolate=True, color=ORANGE, alpha=.65, label=rl)
+    for c in crit:
+        ax.axvline(c, color="k", ls="--", lw=1)
+        ax.text(c, 1.01, f"C.V. = {fc(c)}", transform=ax.get_xaxis_transform(), ha="center", va="bottom", fontsize=9)
+    ax.axvline(tv, color=RED, lw=2)
+    ax.plot(tv, 0, "o", color=RED, ms=9, clip_on=False, zorder=6)
+    ax.text(tv, .5, f" {tv_name} = {fc(tv)} ", transform=ax.get_xaxis_transform(), ha="center", va="center",
+            fontsize=10, fontweight="bold", color=RED, bbox=dict(boxstyle="round", fc="white", ec=RED))
+    # exact positions on the axis: critical values, 0 (symmetric curves) and the test value
+    ticks = list(crit) + ([0.0] if symmetric else [])
+    if all(abs(tv - t) > .03 * (hi_x - lo_x) for t in ticks):
+        ticks.append(tv)
+    ticks = sorted(ticks)
+    ax.set_xticks(ticks)
+    ax.set_xticklabels([fc(t) for t in ticks], fontweight="bold")
+    for lbl, t in zip(ax.get_xticklabels(), ticks):
+        if t == tv:
+            lbl.set_color(RED)
+    col = RED if rej else GREEN
+    txt = "REJECT H₀  →  the test is significant" if rej else "ACCEPT H₀  →  the test is not significant"
+    ax.text(.98, .95, txt, transform=ax.transAxes, ha="right", va="top", fontsize=12, fontweight="bold",
+            color=col, bbox=dict(boxstyle="round", fc="white", ec=col))
+    ax.set_ylim(bottom=0)
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel("f(x)")
+    ax.set_title(title, color=RED, fontweight="bold", pad=22)
+    ax.legend(loc="upper left" if symmetric else "center right")
     plt.tight_layout()
     plt.show()
 
@@ -651,6 +700,302 @@ def PROB(sym, a=0.0, b=1.0):
 
 L = lambda s: s  # readability
 
+
+def ALPHA(default="0.05"):
+    return [CH("ap", "Level of significance  (α)", ["0.10", "0.05", "0.01", "Other"], default),
+            FL("ac", "Custom α", 0.05, show=("ap", {"Other"}))]
+
+
+def H1F(sym, default="gt"):
+    return CH("h1", "Alternative hypothesis  H₁",
+              [(f"{sym} > {sym}₀   (right-tailed)", "gt"), (f"{sym} < {sym}₀   (left-tailed)", "lt"),
+               (f"{sym} ≠ {sym}₀   (two-tailed)", "ne")], default)
+
+
+def MODE_X(default_x, default_n, data, label="X̄  (sample mean)"):
+    return [CH("mode", "Input", [(label, "sum"), ("Raw data", "raw")], "sum"),
+            FL("xbar", label, default_x, show=("mode", {"sum"})),
+            IN("n", "n  (sample size)", default_n, show=("mode", {"sum"})),
+            TX("data", "Raw data  (comma / space / new-line separated)", data, show=("mode", {"raw"}))]
+
+
+# ---------- Lectures 6 & 7 : tests of hypothesis ------------------------
+OPS = {"gt": ">", "lt": "<", "ne": r"\neq "}
+TAILS = {"gt": "right-tailed", "lt": "left-tailed", "ne": "two-tailed"}
+
+
+def hu(x, nd=2):
+    """round half up (like the printed tables / lecture solutions)"""
+    return float(Decimal(str(float(x))).quantize(Decimal(1).scaleb(-nd), rounding=ROUND_HALF_UP))
+
+
+def zc(z):
+    """critical z as printed in the lecture table: 2 decimals (z0.05 = 1.65, z0.005 = 2.58 ...)"""
+    return hu(round(float(z), 3), 2) if TABLE else float(z)
+
+
+def fc(x):
+    s = f"{x:.3f}".rstrip("0").rstrip(".")
+    return "0" if s in ("", "-0") else s
+
+
+def tvr(x):
+    """test value as the lecture writes it: 2 decimals (3 decimals when |value| < 1)"""
+    return hu(x, 3 if abs(x) < 1 else 2) if TABLE else float(x)
+
+
+def fmt_tv(x):
+    return g(x) if TABLE else f"{x:.4f}"
+
+
+def alpha_of(v):
+    a = v["ac"] if v["ap"] == "Other" else float(v["ap"])
+    need(0 < a < 1, "α must be between 0 and 1")
+    return a
+
+
+def sumexpr(data):
+    if len(data) <= 10:
+        return "+".join(p_(x) for x in data)
+    return "+".join(p_(x) for x in data[:5]) + r"+\cdots+" + p_(data[-1])
+
+
+def reject_of(h1, tv, crit):
+    if h1 == "gt":
+        return tv > crit[0]
+    if h1 == "lt":
+        return tv < crit[0]
+    return tv < crit[0] or tv > crit[1]
+
+
+def step1(par, v0, h1):
+    return tex(r"\text{Step 1: }\quad H_0:@p@=@v@,\qquad H_1:@p@ @o@ @v@", p=par, v=v0, o=OPS[h1])
+
+
+def step4(name, tvs, rej):
+    w = "reject" if rej else "accept"
+    return tex(r"\text{Step 4: }\quad @n@=@v@\ \text{falls in the @w@ region, so we @w@ } H_0 \text{ and the test is @s@}",
+               n=name, v=tvs, w=w, s="significant" if rej else "not significant")
+
+
+def verdict(name, tvs, rej, h1, crit):
+    if h1 == "ne":
+        cv = f"±{fc(crit[1])}" if abs(crit[0] + crit[1]) < 1e-9 else f"{fc(crit[0])} , {fc(crit[1])}"
+    else:
+        cv = fc(crit[0])
+    return (f"{name} = {tvs}   |   C.V. = {cv}   →   {'REJECT' if rej else 'ACCEPT'} H₀   "
+            f"({'significant' if rej else 'not significant'})")
+
+
+def crit_normal(h1, alpha):
+    if h1 == "ne":
+        c = zc(norm.ppf(1 - alpha / 2))
+        return [-c, c]
+    c = zc(norm.ppf(1 - alpha))
+    return [c] if h1 == "gt" else [-c]
+
+
+def crit_t(h1, alpha, df):
+    if h1 == "ne":
+        c = tr(tdist.ppf(1 - alpha / 2, df))
+        return [-c, c]
+    c = tr(tdist.ppf(1 - alpha, df))
+    return [c] if h1 == "gt" else [-c]
+
+
+def crit_chi(h1, alpha, df):
+    if h1 == "ne":
+        return [tr(chi2.ppf(alpha / 2, df)), tr(chi2.ppf(1 - alpha / 2, df))]
+    if h1 == "gt":
+        return [tr(chi2.ppf(1 - alpha, df))]
+    return [tr(chi2.ppf(alpha, df))]
+
+
+def step2_z(h1, alpha, crit):
+    a, h, c = g(round(alpha, 8)), g(round(alpha / 2, 8)), fc(abs(crit[-1]))
+    if h1 == "ne":
+        return tex(r"\text{Step 2: }\quad\alpha=@a@\to\frac{\alpha}{2}=@h@\to z_{\alpha/2}=z_{@h@}=@c@\;\Rightarrow\;\text{C.V.}=\pm @c@",
+                   a=a, h=h, c=c)
+    return tex(r"\text{Step 2: }\quad\alpha=@a@\to z_{\alpha}=z_{@a@}=@c@\;\Rightarrow\;\text{C.V.}=@g@@c@",
+               a=a, c=c, g="-" if h1 == "lt" else "")
+
+
+def step2_t(h1, alpha, df, crit):
+    a, h, c = g(round(alpha, 8)), g(round(alpha / 2, 8)), fc(abs(crit[-1]))
+    if h1 == "ne":
+        return tex(r"\text{Step 2: }\quad\alpha=@a@\to\frac{\alpha}{2}=@h@\to t_{(\alpha/2,\,n-1)}=t_{(@h@,\,@d@)}=@c@\;\Rightarrow\;\text{C.V.}=\pm @c@",
+                   a=a, h=h, d=df, c=c)
+    return tex(r"\text{Step 2: }\quad\alpha=@a@\to t_{(\alpha,\,n-1)}=t_{(@a@,\,@d@)}=@c@\;\Rightarrow\;\text{C.V.}=@g@@c@",
+               a=a, d=df, c=c, g="-" if h1 == "lt" else "")
+
+
+def step2_chi(h1, alpha, df, crit):
+    a, h = g(round(alpha, 8)), g(round(alpha / 2, 8))
+    if h1 == "gt":
+        return tex(r"\text{Step 2: }\quad\alpha=@a@\to\chi^2_{(\alpha,\,n-1)}=\chi^2_{(@a@,\,@d@)}=@c@", a=a, d=df, c=fc(crit[0]))
+    if h1 == "lt":
+        return tex(r"\text{Step 2: }\quad\alpha=@a@\to\chi^2_{(1-\alpha,\,n-1)}=\chi^2_{(@b@,\,@d@)}=@c@",
+                   a=a, b=g(round(1 - alpha, 8)), d=df, c=fc(crit[0]))
+    return tex(r"\text{Step 2: }\quad\alpha=@a@\to\frac{\alpha}{2}=@h@\to \chi^2_{(1-\alpha/2,\,n-1)}=\chi^2_{(@b@,\,@d@)}=@l@,\quad \chi^2_{(\alpha/2,\,n-1)}=\chi^2_{(@h@,\,@d@)}=@u@",
+               a=a, h=h, b=g(round(1 - alpha / 2, 8)), d=df, l=fc(crit[0]), u=fc(crit[1]))
+
+
+def mean_data(v, pre, with_s=False):
+    """returns xbar, n, s  (from the summary values or from raw data, written like the lecture)"""
+    if v["mode"] == "raw":
+        data = parse_nums(v["data"])
+        n = len(data)
+        need(n >= 2, "Enter at least 2 numbers")
+        sx, sxx = sum(data), sum(x * x for x in data)
+        xbar = sx / n
+        s = None
+        if with_s:
+            s2 = float(np.var(data, ddof=1))
+            need(s2 > 0, "All values are identical (s = 0).")
+            s = sqrt(s2)
+        if TABLE:
+            xbar = hu(xbar, 2)
+            s = hu(s, 2) if s is not None else None
+        pre.append(tex(r"\bar{x}=\frac{\sum x_i}{n}=\frac{@e@}{@n@}=\frac{@s@}{@n@}=@m@",
+                       e=sumexpr(data), n=n, s=g(round(sx, 6)), m=g(round(xbar, 6))))
+        if with_s:
+            pre.append(tex(r"S=\sqrt{\frac{1}{n-1}\left(\sum x^2-\frac{(\sum x)^2}{n}\right)}=\sqrt{\frac{1}{@m@}\left(@sxx@-\frac{@sx@^2}{@n@}\right)}=@s@",
+                           m=n - 1, sxx=g(round(sxx, 6)), sx=g(round(sx, 6)), n=n, s=f"{s:.4f}" if not TABLE else g(s)))
+        return xbar, n, s
+    n = int(v["n"])
+    need(n >= 2, "n must be at least 2")
+    return v["xbar"], n, (v["sv"] if with_s else None)
+
+
+def law_test_mean_z(v):
+    mu0, h1, alpha, sd = v["mu0"], v["h1"], alpha_of(v), sd_of(v)
+    pre = []
+    xbar, n, _ = mean_data(v, pre)
+    z = (xbar - mu0) / (sd / sqrt(n))
+    tv = tvr(z)
+    crit = crit_normal(h1, alpha)
+    rej = reject_of(h1, tv, crit)
+    if v["mode"] == "raw":
+        givens = [tex(r"\mu_0=@m@,\quad n=@n@,\quad \sigma=@s@", m=g(mu0), n=n, s=g(sd))] + pre
+    else:
+        givens = [tex(r"\mu_0=@m@,\quad n=@n@,\quad \bar{x}=@x@,\quad \sigma=@s@", m=g(mu0), n=n, x=g(xbar), s=g(sd))]
+    steps = givens + [
+        step1(r"\mu", g(mu0), h1),
+        step2_z(h1, alpha, crit),
+        tex(r"\text{Step 3: }\quad Z=\frac{\bar{X}-\mu_0}{\sigma/\sqrt{n}}=\frac{@x@-@m@}{@s@/\sqrt{@n@}}=@z@",
+            x=g(round(xbar, 6)), m=p_(mu0), s=g(sd), n=n, z=fmt_tv(tv)),
+        step4("Z", fmt_tv(tv), rej)]
+    res = verdict("Z", fmt_tv(tv), rej, h1, crit)
+    plot = lambda: test_figure(norm(0, 1), h1, crit, tv, "Z", "z",
+                               f"Test for the mean μ  (Z)  —  {TAILS[h1]},  α = {g(alpha)}", alpha, rej)
+    return steps, res, [], plot
+
+
+def law_test_mean_t(v):
+    mu0, h1, alpha = v["mu0"], v["h1"], alpha_of(v)
+    pre = []
+    xbar, n, s = mean_data(v, pre, with_s=True)
+    need(s > 0, "s must be greater than 0")
+    df = n - 1
+    t = (xbar - mu0) / (s / sqrt(n))
+    tv = tvr(t)
+    crit = crit_t(h1, alpha, df)
+    rej = reject_of(h1, tv, crit)
+    if v["mode"] == "raw":
+        givens = [tex(r"\mu_0=@m@,\quad n=@n@", m=g(mu0), n=n)] + pre
+    else:
+        givens = [tex(r"\mu_0=@m@,\quad n=@n@,\quad \bar{x}=@x@,\quad S=@s@", m=g(mu0), n=n, x=g(xbar), s=g(s))]
+    steps = givens + [
+        step1(r"\mu", g(mu0), h1),
+        step2_t(h1, alpha, df, crit),
+        tex(r"\text{Step 3: }\quad t=\frac{\bar{X}-\mu_0}{s/\sqrt{n}}=\frac{@x@-@m@}{@s@/\sqrt{@n@}}=@t@",
+            x=g(round(xbar, 6)), m=p_(mu0), s=g(round(s, 6)), n=n, t=fmt_tv(tv)),
+        step4("t", fmt_tv(tv), rej)]
+    res = verdict("t", fmt_tv(tv), rej, h1, crit) + f"   (df = {df})"
+    warns = ["σ unknown and n < 30 : the population must be normal."]
+    if n >= 30:
+        warns.append("n ≥ 30 : the lecture uses Z with s in this case.")
+    plot = lambda: test_figure(tdist(df), h1, crit, tv, "t", "t",
+                               f"Test for the mean μ  (T, df = {df})  —  {TAILS[h1]},  α = {g(alpha)}", alpha, rej)
+    return steps, res, warns, plot
+
+
+def law_test_prop(v):
+    p0, h1, alpha, n = v["p0"], v["h1"], alpha_of(v), int(v["n"])
+    need(0 < p0 < 1, "p₀ must be strictly between 0 and 1")
+    need(n >= 2, "n must be at least 2")
+    if v["pmode"] == "x":
+        x = int(v["x"])
+        need(0 <= x <= n, "x must be between 0 and n")
+        ph = x / n
+        given = tex(r"p_0=@p@,\quad n=@n@,\quad x=@x@,\quad \hat{p}=\frac{@x@}{@n@}=@ph@", p=g(p0), n=n, x=x, ph=g(round(ph, 4)))
+    else:
+        ph = v["ph"]
+        need(0 <= ph <= 1, "P̂ must be between 0 and 1")
+        given = tex(r"p_0=@p@,\quad n=@n@,\quad \hat{p}=@ph@", p=g(p0), n=n, ph=g(round(ph, 6)))
+    z = (ph - p0) / sqrt(p0 * (1 - p0) / n)
+    tv = tvr(z)
+    crit = crit_normal(h1, alpha)
+    rej = reject_of(h1, tv, crit)
+    steps = [given, step1("p", g(p0), h1), step2_z(h1, alpha, crit),
+             tex(r"\text{Step 3: }\quad Z=\frac{\hat{p}-p_0}{\sqrt{\frac{p_0(1-p_0)}{n}}}=\frac{@ph@-@p@}{\sqrt{\frac{@p@(1-@p@)}{@n@}}}=@z@",
+                 ph=g(round(ph, 4)), p=g(p0), n=n, z=fmt_tv(tv)),
+             step4("Z", fmt_tv(tv), rej)]
+    res = verdict("Z", fmt_tv(tv), rej, h1, crit)
+    plot = lambda: test_figure(norm(0, 1), h1, crit, tv, "Z", "z",
+                               f"Test for the proportion P  —  {TAILS[h1]},  α = {g(alpha)}", alpha, rej)
+    return steps, res, [], plot
+
+
+def law_test_var(v):
+    h1, alpha = v["h1"], alpha_of(v)
+    pre = []
+    s0 = v["s0"]
+    need(s0 > 0, "σ₀² (or σ₀) must be greater than 0")
+    if v["s0type"] == "sd":
+        s0sq = s0 ** 2
+        pre.append(tex(r"\sigma_0=@a@\;\Rightarrow\;\sigma_0^2=@b@", a=g(s0), b=g(round(s0sq, 8))))
+    else:
+        s0sq = s0
+    mode = v["mode"]
+    if mode == "raw":
+        data = parse_nums(v["data"])
+        n = len(data)
+        need(n >= 2, "Enter at least 2 numbers")
+        sx, sxx = sum(data), sum(x * x for x in data)
+        s2 = float(np.var(data, ddof=1))
+        need(s2 > 0, "All values are identical (s² = 0).")
+        if TABLE:
+            s2 = round(hu(sqrt(s2), 2) ** 2, 6)
+        pre.append(tex(r"n=@n@,\quad s^2=\frac{1}{n-1}\left(\sum x^2-\frac{(\sum x)^2}{n}\right)=\frac{1}{@m@}\left(@sxx@-\frac{@sx@^2}{@n@}\right)=@s2@",
+                       n=n, m=n - 1, sxx=g(round(sxx, 6)), sx=g(round(sx, 6)), s2=g(round(s2, 4))))
+    else:
+        n = int(v["n"])
+        need(n >= 2, "n must be at least 2")
+        sv = v["sv"]
+        need(sv > 0, "s² / s must be greater than 0")
+        s2 = sv if mode == "s2" else sv ** 2
+        if mode == "s":
+            pre.append(tex(r"s=@s@\;\Rightarrow\;s^2=@s2@", s=g(sv), s2=g(round(s2, 8))))
+    df = n - 1
+    chi = df * s2 / s0sq
+    tv = tvr(chi)
+    crit = crit_chi(h1, alpha, df)
+    rej = reject_of(h1, tv, crit)
+    given = tex(r"\sigma_0^2=@a@,\quad n=@n@,\quad s^2=@s@", a=g(round(s0sq, 8)), n=n, s=g(round(s2, 6)))
+    steps = [given] + pre + [
+        step1(r"\sigma^2", g(round(s0sq, 8)), h1),
+        step2_chi(h1, alpha, df, crit),
+        tex(r"\text{Step 3: }\quad \chi^2=\frac{(n-1)s^2}{\sigma_0^2}=\frac{@d@\cdot @s@}{@a@}=@c@",
+            d=df, s=g(round(s2, 6)), a=g(round(s0sq, 8)), c=fmt_tv(tv)),
+        step4(r"\chi^2", fmt_tv(tv), rej)]
+    res = verdict("χ²", fmt_tv(tv), rej, h1, crit) + f"   (df = {df})"
+    plot = lambda: test_figure(chi2(df), h1, crit, tv, "χ²", "χ²",
+                               f"Test for the variance σ²  (df = {df})  —  {TAILS[h1]},  α = {g(alpha)}",
+                               alpha, rej, symmetric=False)
+    return steps, res, ["The population must be normally distributed."], plot
+
+
 LAWS = [
     # ------------------------------------------------- Lecture 1
     dict(lec=0, name="1 · Normal probabilities   P(X<a), P(X>a), P(a<X<b)",
@@ -727,6 +1072,41 @@ LAWS = [
                  IN("n", "n  (sample size)", 30, show=("mode", {"s2", "s"})),
                  TX("data", "Raw data  (comma / space / new-line separated)", "46.4, 46.1, 45.8, 47, 46.1, 45.9, 45.8, 46.9, 45.2, 46",
                     show=("mode", {"raw"}))] + CONF, fn=law_ci_var),
+    # ------------------------------------------------- Lecture 6
+    dict(lec=5, name="16 · Test of hypothesis for the mean μ   —   σ known  (Z)",
+         formula=r"H_0:\mu=\mu_0,\quad Z=\frac{\bar{X}-\mu_0}{\sigma/\sqrt{n}},\quad \text{C.V.}:\ z_{\alpha}\ (>),\quad -z_{\alpha}\ (<),\quad \pm z_{\alpha/2}\ (\neq)",
+         req="σ known.  Given: X̄ (or the raw data), n, σ.  Decision: test value in the accept region → accept H₀ (not significant), in the reject region → reject H₀ (significant).",
+         fields=[FL("mu0", "μ₀  (claimed mean)", 42000), H1F("μ", "gt")] + SIG("Value of σ or σ²", 5230)
+         + MODE_X(43260, 30, "60 70 75 55 80 55 50 40 80 70 50 95 120 90 75 85 80 60 110 65 80 85 85 95 75 60 90 90 60 45 110 85 45 90 70 70")
+         + ALPHA("0.05"), fn=law_test_mean_z),
+    # ------------------------------------------------- Lecture 7
+    dict(lec=6, name="17 · Test of hypothesis for the mean μ   —   σ unknown,  n < 30  (T)",
+         formula=r"H_0:\mu=\mu_0,\quad T=\frac{\bar{X}-\mu_0}{s/\sqrt{n}},\quad \text{C.V.}:\ t_{(\alpha,\,n-1)}\ (>),\quad -t_{(\alpha,\,n-1)}\ (<),\quad \pm t_{(\alpha/2,\,n-1)}\ (\neq)",
+         req="σ unknown, n < 30 and the population is normal.  Given: X̄ (or the raw data), n, s.",
+         fields=[FL("mu0", "μ₀  (claimed mean)", 16.3), H1F("μ", "ne")]
+         + [CH("mode", "Input", [("X̄ and s  (summary)", "sum"), ("Raw data", "raw")], "sum"),
+            FL("xbar", "X̄  (sample mean)", 17.7, show=("mode", {"sum"})),
+            FL("sv", "s  (sample std deviation)", 1.8, show=("mode", {"sum"})),
+            IN("n", "n  (sample size)", 10, show=("mode", {"sum"})),
+            TX("data", "Raw data  (comma / space / new-line separated)", "55 60 55 70 55 60 56 60", show=("mode", {"raw"}))]
+         + ALPHA("0.05"), fn=law_test_mean_t),
+    dict(lec=6, name="18 · Test of hypothesis for the population proportion   P",
+         formula=r"H_0:p=p_0,\quad Z=\frac{\hat{p}-p_0}{\sqrt{\frac{p_0(1-p_0)}{n}}},\quad \text{C.V.}:\ z_{\alpha}\ (>),\quad -z_{\alpha}\ (<),\quad \pm z_{\alpha/2}\ (\neq)",
+         req="Given: the sample proportion p̂ (or the count x) and the sample size n.",
+         fields=[FL("p0", "p₀  (claimed proportion)", 0.7), H1F("p", "ne"),
+                 CH("pmode", "Input", [("P̂  (sample proportion)", "ph"), ("x  (number with the characteristic)", "x")], "x"),
+                 FL("ph", "P̂", 0.37, show=("pmode", {"ph"})), IN("x", "x", 24, show=("pmode", {"x"})),
+                 IN("n", "n  (sample size)", 45)] + ALPHA("0.05"), fn=law_test_prop),
+    dict(lec=6, name="19 · Test of hypothesis for the population variance   σ²",
+         formula=r"H_0:\sigma^2=\sigma_0^2,\quad \chi^2=\frac{(n-1)s^2}{\sigma_0^2},\quad \text{C.V.}:\ \chi^2_{(\alpha,\,n-1)}\ (>),\quad \chi^2_{(1-\alpha,\,n-1)}\ (<),\quad \chi^2_{(1-\alpha/2,\,n-1)},\ \chi^2_{(\alpha/2,\,n-1)}\ (\neq)",
+         req="The population must be NORMAL.  Give s², or s, or the raw data.",
+         fields=[CH("s0type", "σ₀ given as", [("σ₀²  (variance)", "var"), ("σ₀  (standard deviation)", "sd")], "var"),
+                 FL("s0", "Value of σ₀² or σ₀", 225), H1F("σ²", "lt"),
+                 CH("mode", "Sample input", [("s²  (sample variance)", "s2"), ("s  (sample std deviation)", "s"), ("Raw data", "raw")], "s2"),
+                 FL("sv", "Value of s² or s", 198, show=("mode", {"s2", "s"})),
+                 IN("n", "n  (sample size)", 23, show=("mode", {"s2", "s"})),
+                 TX("data", "Raw data  (comma / space / new-line separated)", "25 30 5 15 18 42 16 9 10 12 12 38 8 14 27",
+                    show=("mode", {"raw"}))] + ALPHA("0.01"), fn=law_test_var),
 ]
 
 for _i, _law in enumerate(LAWS, 1):          # keep numbering continuous
@@ -736,7 +1116,9 @@ LECTURES = ["Lecture 1  ·  Normal Distribution",
             "Lecture 2  ·  T, χ², F distributions & Sampling of X̄",
             "Lecture 3  ·  Sampling of s² and P̂",
             "Lecture 4  ·  Confidence Interval for the Mean",
-            "Lecture 5  ·  Confidence Interval for Proportion & Variance"]
+            "Lecture 5  ·  Confidence Interval for Proportion & Variance",
+            "Lecture 6  ·  Hypothesis Testing: Mean (σ known)",
+            "Lecture 7  ·  Hypothesis Testing: Mean (T), Proportion & Variance"]
 
 
 
@@ -778,7 +1160,7 @@ st.markdown(f"""
 <div style="background:linear-gradient(90deg,#FFE5D0,#FFF3EA);border-radius:12px;padding:16px 22px;margin-bottom:14px;
             border:1px solid #f1c7a8;text-align:center">
   <div style="font-size:30px;font-weight:bold;color:{RED}">Advanced Statistics &amp; Probability</div>
-  <div style="font-size:15px;color:{BLUE};margin-top:4px">Interactive formula calculator &nbsp;·&nbsp; Lectures 1 – 5 &nbsp;·&nbsp; {len(LAWS)} formulas</div>
+  <div style="font-size:15px;color:{BLUE};margin-top:4px">Interactive formula calculator &nbsp;·&nbsp; Lectures 1 – 7 &nbsp;·&nbsp; {len(LAWS)} formulas</div>
 </div>""", unsafe_allow_html=True)
 
 # ------------------------------------------------------------ sidebar
@@ -842,4 +1224,5 @@ if st.session_state.get(f"done_{idx}"):
             plot()
         except Exception as e:  # noqa
             box(RED, "#fdecea", f"⚠️ Could not draw the figure: {esc(str(e))}")
+
 
