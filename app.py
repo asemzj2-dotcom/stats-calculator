@@ -28,6 +28,7 @@ PH = "P\u0302"      # P̂
 
 
 # ------------------------------------------------------------- helpers
+LECTURE_CHI = True   # True -> χ² test figure drawn like the lecture (decreasing curve)
 TABLE = False   # True -> round z to 2 decimals and use table values, like the lectures
 
 
@@ -196,12 +197,20 @@ def prob_plot(dist, pt, a, b, prob, xlabel, title, marks=("a", "b"), ref=None, r
     plt.show()
 
 
-def test_figure(dist, h1, crit, tv, tv_name, xlabel, title, alpha, rej, symmetric=True):
+def test_figure(dist, h1, crit, tv, tv_name, xlabel, title, alpha, rej, symmetric=True, lecture_shape=False):
     """hypothesis-test figure: curve, acceptance / rejection regions, critical value(s) and the test value,
     all placed at their exact positions on the axis"""
-    lo_x, hi_x = _range(dist, list(crit) + [tv])
-    xs = _grid(lo_x, hi_x)
-    ys = dist.pdf(xs)
+    if lecture_shape:
+        # sketch drawn like the lecture slides: a decreasing curve starting on the y-axis;
+        # the critical value(s) and the test value are still placed at their exact positions
+        hi_x = max(list(crit) + [tv]) * 1.35
+        lo_x = 0.0
+        xs = np.linspace(lo_x, hi_x, 900)
+        ys = np.exp(-(xs / (0.45 * hi_x)) ** 1.5)
+    else:
+        lo_x, hi_x = _range(dist, list(crit) + [tv])
+        xs = _grid(lo_x, hi_x)
+        ys = dist.pdf(xs)
     if h1 == "gt":
         rmask = xs >= crit[0]
     elif h1 == "lt":
@@ -219,7 +228,7 @@ def test_figure(dist, h1, crit, tv, tv_name, xlabel, title, alpha, rej, symmetri
         ax.text(c, 1.01, f"C.V. = {fc(c)}", transform=ax.get_xaxis_transform(), ha="center", va="bottom", fontsize=9)
     ax.axvline(tv, color=RED, lw=2)
     ax.plot(tv, 0, "o", color=RED, ms=9, clip_on=False, zorder=6)
-    ax.text(tv, .5, f" {tv_name} = {fc(tv)} ", transform=ax.get_xaxis_transform(), ha="center", va="center",
+    ax.text(tv, .2 if lecture_shape else .5, f" {tv_name} = {fc(tv)} ", transform=ax.get_xaxis_transform(), ha="center", va="center",
             fontsize=10, fontweight="bold", color=RED, bbox=dict(boxstyle="round", fc="white", ec=RED))
     # exact positions on the axis: critical values, 0 (symmetric curves) and the test value
     ticks = list(crit) + ([0.0] if symmetric else [])
@@ -236,8 +245,13 @@ def test_figure(dist, h1, crit, tv, tv_name, xlabel, title, alpha, rej, symmetri
     ax.text(.98, .95, txt, transform=ax.transAxes, ha="right", va="top", fontsize=12, fontweight="bold",
             color=col, bbox=dict(boxstyle="round", fc="white", ec=col))
     ax.set_ylim(bottom=0)
-    ax.set_xlabel(xlabel)
-    ax.set_ylabel("f(x)")
+    if lecture_shape:
+        ax.set_yticks([])
+        ax.set_xlabel(xlabel + "     (sketch as in the lecture)")
+        ax.set_ylabel("")
+    else:
+        ax.set_xlabel(xlabel)
+        ax.set_ylabel("f(x)")
     ax.set_title(title, color=RED, fontweight="bold", pad=22)
     ax.legend(loc="upper left" if symmetric else "center right")
     plt.tight_layout()
@@ -992,7 +1006,7 @@ def law_test_var(v):
     res = verdict("χ²", fmt_tv(tv), rej, h1, crit) + f"   (df = {df})"
     plot = lambda: test_figure(chi2(df), h1, crit, tv, "χ²", "χ²",
                                f"Test for the variance σ²  (df = {df})  —  {TAILS[h1]},  α = {g(alpha)}",
-                               alpha, rej, symmetric=False)
+                               alpha, rej, symmetric=False, lecture_shape=LECTURE_CHI)
     return steps, res, ["The population must be normally distributed."], plot
 
 
@@ -1174,6 +1188,9 @@ with st.sidebar:
     TABLE = st.checkbox("Match lecture tables (round z to 2 decimals)", value=True,
                         help="ON: z is rounded to 2 decimals and φ is read like the printed table, "
                              "as in the lecture solutions.  OFF: exact values from scipy.")
+    LECTURE_CHI = st.checkbox("Draw χ² test figure like the lecture (decreasing curve)", value=True,
+                              help="ON: the curve is a sketch like the lecture slides, critical value and test value at their "
+                                   "exact positions.  OFF: the real χ² density.")
     st.divider()
     st.caption("Values are computed exactly with scipy, so they may differ slightly from the printed tables "
                "(e.g. z = 1.96 vs 1.95996). Enter P̂ as a proportion between 0 and 1.")
