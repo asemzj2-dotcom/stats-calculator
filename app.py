@@ -12,7 +12,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import streamlit as st
-from scipy.stats import norm, t as tdist, chi2
+from scipy.stats import norm, t as tdist, chi2, f as fdist
 
 st.set_page_config(page_title="Advanced Statistics & Probability", page_icon="📊", layout="wide")
 
@@ -726,6 +726,13 @@ def H1F(sym, default="gt"):
                (f"{sym} ≠ {sym}₀   (two-tailed)", "ne")], default)
 
 
+def H1M(default="ne"):
+    """H1 for two means:  μ₁ ? μ₂"""
+    return CH("h1", "Alternative hypothesis  H₁",
+              [("μ₁ > μ₂   (right-tailed)", "gt"), ("μ₁ < μ₂   (left-tailed)", "lt"),
+               ("μ₁ ≠ μ₂   (two-tailed)", "ne")], default)
+
+
 def MODE_X(default_x, default_n, data, label="X̄  (sample mean)"):
     return [CH("mode", "Input", [(label, "sum"), ("Raw data", "raw")], "sum"),
             FL("xbar", label, default_x, show=("mode", {"sum"})),
@@ -1010,6 +1017,160 @@ def law_test_var(v):
     return steps, res, ["The population must be normally distributed."], plot
 
 
+# ---------- Lecture 8 : two means  &  one-way ANOVA ---------------------
+def step1_two(h1):
+    return r"\text{Step 1: }\quad H_0:\mu_1=\mu_2,\qquad H_1:\mu_1 " + OPS[h1] + r" \mu_2"
+
+
+def law_test_2mean_z(v):
+    h1, alpha = v["h1"], alpha_of(v)
+    n1, n2 = int(v["n1"]), int(v["n2"])
+    need(n1 >= 2 and n2 >= 2, "n₁ and n₂ must be at least 2")
+    need(v["s1"] > 0 and v["s2"] > 0, "σ₁ and σ₂ must be greater than 0")
+    x1, x2 = v["x1"], v["x2"]
+    pre = []
+    if v["stype"] == "var":
+        s1, s2 = sqrt(v["s1"]), sqrt(v["s2"])
+        pre.append(tex(r"\sigma_1^2=@a@\Rightarrow\sigma_1=@b@,\qquad \sigma_2^2=@c@\Rightarrow\sigma_2=@d@",
+                       a=g(v["s1"]), b=g(round(s1, 6)), c=g(v["s2"]), d=g(round(s2, 6))))
+    else:
+        s1, s2 = v["s1"], v["s2"]
+    se = sqrt(s1 ** 2 / n1 + s2 ** 2 / n2)
+    z = (x1 - x2) / se
+    tv = tvr(z)
+    crit = crit_normal(h1, alpha)
+    rej = reject_of(h1, tv, crit)
+    given = tex(r"\bar{X}_1=@x1@,\ \bar{X}_2=@x2@,\ n_1=@n1@,\ n_2=@n2@,\ \sigma_1=@s1@,\ \sigma_2=@s2@",
+                x1=g(x1), x2=g(x2), n1=n1, n2=n2, s1=g(round(s1, 6)), s2=g(round(s2, 6)))
+    steps = [given] + pre + [
+        step1_two(h1),
+        step2_z(h1, alpha, crit),
+        tex(r"\text{Step 3: }\quad Z=\frac{\bar{X}_1-\bar{X}_2}{\sqrt{\frac{\sigma_1^2}{n_1}+\frac{\sigma_2^2}{n_2}}}"
+            r"=\frac{@x1@-@x2@}{\sqrt{\frac{(@s1@)^2}{@n1@}+\frac{(@s2@)^2}{@n2@}}}=@z@",
+            x1=g(x1), x2=p_(x2), s1=g(round(s1, 6)), s2=g(round(s2, 6)), n1=n1, n2=n2, z=fmt_tv(tv)),
+        step4("Z", fmt_tv(tv), rej)]
+    res = verdict("Z", fmt_tv(tv), rej, h1, crit)
+    plot = lambda: test_figure(norm(0, 1), h1, crit, tv, "Z", "z",
+                               f"Test for μ₁ − μ₂  (Z)  —  {TAILS[h1]},  α = {g(alpha)}", alpha, rej)
+    return steps, res, [], plot
+
+
+def law_test_2mean_t(v):
+    h1, alpha = v["h1"], alpha_of(v)
+    n1, n2 = int(v["n1"]), int(v["n2"])
+    need(n1 >= 2 and n2 >= 2, "n₁ and n₂ must be at least 2")
+    s1, s2, x1, x2 = v["s1"], v["s2"], v["x1"], v["x2"]
+    need(s1 > 0 and s2 > 0, "s₁ and s₂ must be greater than 0")
+    ratio = s1 / s2
+    mode = v["vm"]
+    in_rule = 0.5 <= ratio <= 2
+    equal = in_rule if mode == "auto" else (mode == "eq")
+    given = tex(r"\bar{X}_1=@x1@,\ \bar{X}_2=@x2@,\ n_1=@n1@,\ n_2=@n2@,\ s_1=@s1@,\ s_2=@s2@",
+                x1=g(x1), x2=g(x2), n1=n1, n2=n2, s1=g(s1), s2=g(s2))
+    if mode == "auto":
+        why = (r"\Rightarrow\ 0.5\leq\frac{s_1}{s_2}\leq 2\ \Rightarrow\ \sigma_1=\sigma_2\ \text{(pooled)}" if in_rule
+               else r"\Rightarrow\ \text{outside }[0.5,\,2]\ \Rightarrow\ \sigma_1\neq\sigma_2")
+    else:
+        why = r"\Rightarrow\ \sigma_1=\sigma_2\ \text{(assumed)}" if equal else r"\Rightarrow\ \sigma_1\neq\sigma_2\ \text{(assumed)}"
+    ratio_line = tex(r"\frac{s_1}{s_2}=\frac{@a@}{@b@}=@r@\ @w@", a=g(s1), b=g(s2), r=f"{ratio:.4f}", w=why)
+    pre = [ratio_line]
+    if equal:
+        df = n1 + n2 - 2
+        sp2 = ((n1 - 1) * s1 ** 2 + (n2 - 1) * s2 ** 2) / df
+        sp = sqrt(sp2)
+        se = sp * sqrt(1 / n1 + 1 / n2)
+        pre.append(tex(r"s_p^2=\frac{(n_1-1)s_1^2+(n_2-1)s_2^2}{n_1+n_2-2}=\frac{(@n1@-1)(@s1@)^2+(@n2@-1)(@s2@)^2}{@n1@+@n2@-2}=@sp2@\;\Rightarrow\;s_p=@sp@",
+                       n1=n1, n2=n2, s1=g(s1), s2=g(s2), sp2=f"{sp2:.4f}", sp=f"{sp:.4f}"))
+        pre.append(tex(r"df=n_1+n_2-2=@a@+@b@-2=@d@", a=n1, b=n2, d=df))
+        t = (x1 - x2) / se
+        tv = tvr(t)
+        step3 = tex(r"\text{Step 3: }\quad t=\frac{\bar{X}_1-\bar{X}_2}{s_p\sqrt{\frac{1}{n_1}+\frac{1}{n_2}}}"
+                    r"=\frac{@x1@-@x2@}{@sp@\sqrt{\frac{1}{@n1@}+\frac{1}{@n2@}}}=@t@",
+                    x1=g(x1), x2=p_(x2), sp=f"{sp:.4f}", n1=n1, n2=n2, t=fmt_tv(tv))
+    else:
+        df = min(n1 - 1, n2 - 1)
+        se = sqrt(s1 ** 2 / n1 + s2 ** 2 / n2)
+        pre.append(tex(r"df=\min(n_1-1,\,n_2-1)=\min(@a@,\,@b@)=@d@", a=n1 - 1, b=n2 - 1, d=df))
+        t = (x1 - x2) / se
+        tv = tvr(t)
+        step3 = tex(r"\text{Step 3: }\quad t=\frac{\bar{X}_1-\bar{X}_2}{\sqrt{\frac{s_1^2}{n_1}+\frac{s_2^2}{n_2}}}"
+                    r"=\frac{@x1@-@x2@}{\sqrt{\frac{(@s1@)^2}{@n1@}+\frac{(@s2@)^2}{@n2@}}}=@t@",
+                    x1=g(x1), x2=p_(x2), s1=g(s1), s2=g(s2), n1=n1, n2=n2, t=fmt_tv(tv))
+    crit = crit_t(h1, alpha, df)
+    rej = reject_of(h1, tv, crit)
+    steps = [given] + pre + [step1_two(h1), step2_t(h1, alpha, df, crit), step3, step4("t", fmt_tv(tv), rej)]
+    res = verdict("t", fmt_tv(tv), rej, h1, crit) + f"   (df = {df})"
+    warns = ["σ₁, σ₂ unknown : both populations must be (approximately) normal."]
+    if mode != "auto" and equal != in_rule:
+        warns.append(f"s₁/s₂ = {ratio:.3f} : the lecture rule would choose "
+                     f"{'σ₁ = σ₂ (pooled)' if in_rule else 'σ₁ ≠ σ₂'}, but you forced the other case.")
+    plot = lambda: test_figure(tdist(df), h1, crit, tv, "t", "t",
+                               f"Test for μ₁ − μ₂  (T, df = {df})  —  {TAILS[h1]},  α = {g(alpha)}", alpha, rej)
+    return steps, res, warns, plot
+
+
+def law_anova(v):
+    alpha = alpha_of(v)
+    lines = [ln for ln in re.split(r"[\n]+", v["data"]) if ln.strip()]
+    groups = [parse_nums(ln) for ln in lines]
+    k = len(groups)
+    need(k >= 2, "Enter at least 2 groups (one group per line).")
+    ns = [len(gp) for gp in groups]
+    need(all(n >= 1 for n in ns), "Every group needs at least one value.")
+    N = sum(ns)
+    need(N > k, "Total number of observations N must be greater than the number of groups k.")
+    ys = [sum(gp) for gp in groups]
+    ybars = [yi / ni for yi, ni in zip(ys, ns)]
+    ytot = sum(ys)
+    ybar = ytot / N
+    allx = [x for gp in groups for x in gp]
+    sqsum = sum(x * x for x in allx)
+    corr = ytot ** 2 / N
+    sst = sqsum - corr
+    sstr = sum(yi ** 2 / ni for yi, ni in zip(ys, ns)) - corr
+    sse = sst - sstr
+    need(sse > 1e-9, "SSE = 0 : all groups are constant, F is undefined.")
+    dft, dfe = k - 1, N - k
+    mstr, mse = sstr / dft, sse / dfe
+    F = mstr / mse
+    crit = tr(fdist.ppf(1 - alpha, dft, dfe))
+    rej = F > crit
+
+    sq = [p_(x) + "^2" for x in allx]
+    sqe = "+".join(sq) if len(sq) <= 8 else "+".join(sq[:2]) + r"+\cdots+" + sq[-1]
+    rows = [rf"{i + 1}&{ni}&{g(round(yi, 6))}&{ybi:.2f}" for i, (ni, yi, ybi) in enumerate(zip(ns, ys, ybars))]
+    tot_tab = (r"\begin{array}{|c|c|c|c|}\hline \text{Group}&n_i&y_{i.}&\bar{y}_{i.}\\ \hline "
+               + r"\\ ".join(rows) + r"\\ \hline \end{array}")
+    anova_tab = (r"\begin{array}{|l|c|c|c|c|}\hline \text{Source of variation}&SS&df&MS&F\\ \hline "
+                 + rf"\text{{Between treatments}}&{sstr:.2f}&{dft}&MSTR={mstr:.2f}&\\ "
+                 + rf"\text{{Error (within treatment)}}&{sse:.2f}&{dfe}&MSE={mse:.3f}&F=\frac{{MSTR}}{{MSE}}={F:.3f}\\ "
+                 + rf"\text{{Total}}&{sst:.2f}&{N - 1}&&\\ \hline \end{{array}}")
+    a_s = g(round(alpha, 8))
+    steps = [
+        tex(r"k=@k@,\qquad n_i=@ns@,\qquad N=\sum n_i=@N@", k=k, ns=",\\ ".join(str(n) for n in ns), N=N),
+        r"\text{Step 1: }\quad H_0:\mu_1=\mu_2=\cdots=\mu_k,\qquad H_1:\text{At least one of the means differs}",
+        tex(r"\text{Step 2: }\quad F_{\alpha}(k-1,\,N-k)=F_{@a@}(@d1@,\,@d2@)=@c@", a=a_s, d1=dft, d2=dfe, c=fc(crit)),
+        tot_tab,
+        tex(r"y_{..}=@y@,\qquad \bar{y}_{..}=\frac{y_{..}}{N}=\frac{@y@}{@N@}=@m@", y=g(round(ytot, 6)), N=N, m=f"{ybar:.4f}"),
+        tex(r"SST=\sum\sum y_{ij}^2-\frac{y_{..}^2}{N}=\left(@e@\right)-\frac{@y@^2}{@N@}=@v@",
+            e=sqe, y=g(round(ytot, 6)), N=N, v=f"{sst:.2f}"),
+        tex(r"SSTR=\sum\frac{y_{i.}^2}{n_i}-\frac{y_{..}^2}{N}=\left(@e@\right)-\frac{@y@^2}{@N@}=@v@",
+            e="+".join(r"\frac{" + g(round(yi, 6)) + r"^2}{" + str(ni) + "}" for yi, ni in zip(ys, ns)),
+            y=g(round(ytot, 6)), N=N, v=f"{sstr:.2f}"),
+        tex(r"SSE=SST-SSTR=@a@-@b@=@c@", a=f"{sst:.2f}", b=f"{sstr:.2f}", c=f"{sse:.2f}"),
+        tex(r"MSTR=\frac{SSTR}{k-1}=\frac{@a@}{@d1@}=@m1@,\qquad MSE=\frac{SSE}{N-k}=\frac{@b@}{@d2@}=@m2@",
+            a=f"{sstr:.2f}", b=f"{sse:.2f}", d1=dft, d2=dfe, m1=f"{mstr:.2f}", m2=f"{mse:.3f}"),
+        tex(r"F=\frac{MSTR}{MSE}=\frac{@a@}{@b@}=@f@", a=f"{mstr:.2f}", b=f"{mse:.3f}", f=f"{F:.3f}"),
+        anova_tab,
+        step4("F", f"{F:.3f}", rej)]
+    res = verdict("F", f"{F:.3f}", rej, "gt", [crit]) + f"   (df = {dft}, {dfe})"
+    warns = ["Assumptions: normal populations, equal variances, independent random samples."]
+    plot = lambda: test_figure(fdist(dft, dfe), "gt", [crit], F, "F", "F",
+                               f"One-way ANOVA  (F, df = {dft}, {dfe})  —  α = {g(alpha)}",
+                               alpha, rej, symmetric=False)
+    return steps, res, warns, plot
+
+
 LAWS = [
     # ------------------------------------------------- Lecture 1
     dict(lec=0, name="1 · Normal probabilities   P(X<a), P(X>a), P(a<X<b)",
@@ -1121,6 +1282,29 @@ LAWS = [
                  IN("n", "n  (sample size)", 23, show=("mode", {"s2", "s"})),
                  TX("data", "Raw data  (comma / space / new-line separated)", "25 30 5 15 18 42 16 9 10 12 12 38 8 14 27",
                     show=("mode", {"raw"}))] + ALPHA("0.01"), fn=law_test_var),
+    # ------------------------------------------------- Lecture 8
+    dict(lec=7, name="20 · Test for the difference of two means   —   σ₁, σ₂ known  (Z)",
+         formula=r"H_0:\mu_1=\mu_2,\quad Z=\frac{\bar{X}_1-\bar{X}_2}{\sqrt{\frac{\sigma_1^2}{n_1}+\frac{\sigma_2^2}{n_2}}},\quad \text{C.V.}:\ z_{\alpha}\ (>),\quad -z_{\alpha}\ (<),\quad \pm z_{\alpha/2}\ (\neq)",
+         req="Two independent samples, σ₁ and σ₂ known.  Given: X̄₁, X̄₂, n₁, n₂, σ₁, σ₂.",
+         fields=[H1M("ne"),
+                 CH("stype", "σ₁, σ₂ given as", [("σ  (standard deviation)", "sd"), ("σ²  (variance)", "var")], "sd"),
+                 FL("x1", "X̄₁  (mean of sample 1)", 88.42), FL("s1", "σ₁  (or σ₁²)", 5.62), IN("n1", "n₁", 50),
+                 FL("x2", "X̄₂  (mean of sample 2)", 80.61), FL("s2", "σ₂  (or σ₂²)", 4.83), IN("n2", "n₂", 50)]
+         + ALPHA("0.05"), fn=law_test_2mean_z),
+    dict(lec=7, name="21 · Test for the difference of two means   —   σ₁, σ₂ unknown  (T)",
+         formula=r"T=\frac{\bar{X}_1-\bar{X}_2}{s_p\sqrt{\frac{1}{n_1}+\frac{1}{n_2}}},\ s_p^2=\frac{(n_1-1)s_1^2+(n_2-1)s_2^2}{n_1+n_2-2},\ df=n_1+n_2-2\quad\text{if }0.5\leq\tfrac{s_1}{s_2}\leq2\ \ ;\qquad T=\frac{\bar{X}_1-\bar{X}_2}{\sqrt{\frac{s_1^2}{n_1}+\frac{s_2^2}{n_2}}},\ df=\min(n_1-1,n_2-1)\ \ \text{otherwise}",
+         req="σ₁, σ₂ unknown.  If 0.5 ≤ s₁/s₂ ≤ 2 then σ₁ = σ₂ (pooled T, df = n₁+n₂−2); otherwise σ₁ ≠ σ₂ (df = min(n₁−1, n₂−1)).  The case is chosen automatically, or you can force it.",
+         fields=[H1M("gt"),
+                 CH("vm", "Variances", [("Automatic  (0.5 ≤ s₁/s₂ ≤ 2)", "auto"), ("Assume equal  (pooled)", "eq"), ("Assume not equal", "ne")], "auto"),
+                 FL("x1", "X̄₁  (mean of sample 1)", 24.1), FL("s1", "s₁  (std deviation 1)", 2.4), IN("n1", "n₁", 12),
+                 FL("x2", "X̄₂  (mean of sample 2)", 21.8), FL("s2", "s₂  (std deviation 2)", 3.1), IN("n2", "n₂", 10)]
+         + ALPHA("0.05"), fn=law_test_2mean_t),
+    dict(lec=7, name="22 · One-way ANOVA   (compare three or more means)",
+         formula=r"H_0:\mu_1=\cdots=\mu_k,\quad SST=\sum\sum y_{ij}^2-\frac{y_{..}^2}{N},\quad SSTR=\sum\frac{y_{i.}^2}{n_i}-\frac{y_{..}^2}{N},\quad SSE=SST-SSTR,\quad F=\frac{MSTR}{MSE}\sim F(k-1,\,N-k)",
+         req="Normal populations, equal variances, independent random samples.  Enter ONE GROUP PER LINE (numbers separated by spaces or commas; group sizes may differ).  Reject H₀ if F > F_α(k−1, N−k).",
+         fields=[TX("data", "Groups  (one group per line)",
+                    "82 83 97 93 55 67 53\n83 78 68 61 77 54 69 51 63\n38 59 55 66 45 52 52 61")]
+         + ALPHA("0.05"), fn=law_anova),
 ]
 
 for _i, _law in enumerate(LAWS, 1):          # keep numbering continuous
@@ -1132,7 +1316,8 @@ LECTURES = ["Lecture 1  ·  Normal Distribution",
             "Lecture 4  ·  Confidence Interval for the Mean",
             "Lecture 5  ·  Confidence Interval for Proportion & Variance",
             "Lecture 6  ·  Hypothesis Testing: Mean (σ known)",
-            "Lecture 7  ·  Hypothesis Testing: Mean (T), Proportion & Variance"]
+            "Lecture 7  ·  Hypothesis Testing: Mean (T), Proportion & Variance",
+            "Lecture 8  ·  Difference of Two Means & One-way ANOVA"]
 
 
 
@@ -1174,7 +1359,7 @@ st.markdown(f"""
 <div style="background:linear-gradient(90deg,#FFE5D0,#FFF3EA);border-radius:12px;padding:16px 22px;margin-bottom:14px;
             border:1px solid #f1c7a8;text-align:center">
   <div style="font-size:30px;font-weight:bold;color:{RED}">Advanced Statistics &amp; Probability</div>
-  <div style="font-size:15px;color:{BLUE};margin-top:4px">Interactive formula calculator &nbsp;·&nbsp; Lectures 1 – 7 &nbsp;·&nbsp; {len(LAWS)} formulas</div>
+  <div style="font-size:15px;color:{BLUE};margin-top:4px">Interactive formula calculator &nbsp;·&nbsp; Lectures 1 – 8 &nbsp;·&nbsp; {len(LAWS)} formulas</div>
 </div>""", unsafe_allow_html=True)
 
 # ------------------------------------------------------------ sidebar
@@ -1241,5 +1426,3 @@ if st.session_state.get(f"done_{idx}"):
             plot()
         except Exception as e:  # noqa
             box(RED, "#fdecea", f"⚠️ Could not draw the figure: {esc(str(e))}")
-
-
